@@ -158,6 +158,12 @@ function sendJson(res, status, payload) {
 
 export default defineConfig({
   plugins: [react(), localLabelSetWriter()],
+  // Two pages: the labeling app and the static reviewer manual.
+  build: {
+    rollupOptions: {
+      input: { main: 'index.html', manual: 'manual.html' },
+    },
+  },
   server: {
     host: '0.0.0.0',
   },

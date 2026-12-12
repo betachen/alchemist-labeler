@@ -95,7 +95,7 @@ export function HelpOverview({ title, entries }: { title: string; entries: { hel
           </li>
         ))}
       </ul>
-      <div className="mt-2 text-[11px] text-gray-500">悬停在下方单个按钮上可看详细说明。</div>
+      <div className="mt-2 text-[11px] text-gray-500">悬停在单个按键上看详细说明；完整说明点「标注手册」。</div>
     </div>
   )
 }

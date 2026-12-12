@@ -3,7 +3,7 @@
 // ("Label Constitution"); that doc stays the authority. UI copy only — nothing
 // here is exported into label files.
 
-import type { PrimaryLabel, StructureTag } from '../types/segment'
+import type { AuditMode, LabelConfidence, PrimaryLabel, StructureTag } from '../types/segment'
 
 export interface LabelHelp {
   key: string        // hotkey shown on the chip
@@ -195,3 +195,14 @@ export const STRUCTURE_TAG_HELP: Record<StructureTag, LabelHelp> = {
 export const TAG_USAGE_NOTE =
   '结构标签是可选的补充说明：可以叠加多个，按一次加上、再按一次取消，不会跳到下一段，' +
   '也不影响完成率和保存。没打标签不代表确认没有这种结构。'
+
+export const CONFIDENCE_HELP: Record<LabelConfidence, string> = {
+  high:   '很确定，过几天再看也会这么标（默认；首批训练只用 high）',
+  medium: '大致确定，但有一点犹豫',
+  low:    '勉强给出的标签，训练时会降权或剔除',
+}
+
+export const AUDIT_MODE_HELP: Record<AuditMode, string> = {
+  blind:    '盲标：不显示系统建议，用来检验标注是否前后一致',
+  assisted: '辅助：状态栏显示系统建议（sys: …，数据里有才显示），用来加快标注',
+}

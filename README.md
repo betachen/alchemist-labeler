@@ -129,9 +129,9 @@ Any failure surfaces as a "Session refused" page with the specific reason.
 - Press `E`, then `←` / `→`, then `Enter` to nudge the segment's end boundary by N bars; a real boundary move marks the segment as `edited`.
 - Press `←` / `→` to navigate, `N` to jump to the next unreviewed segment.
 - `Space` shows or hides all PL + HT_TRENDLINE overlays at once for chart context.
-- Optional structure tags: `1` bullish_pullback, `2` bearish_rebound, `3` bottom_absorption, `4` top_absorption, `5` deep_valley (深凹), `6` deep_peak (深凸). Each key toggles the tag on the current segment (press again to remove) and does **not** advance; tags can be set before or after the primary label, combine with any primary label, and never affect completion or export. The tag buttons under the status bar do the same with the mouse.
-- `C` cycles `label_confidence`, `M` toggles blind / assisted audit mode.
-- Not sure what a label means? Hover over any `U/D/O/S/T/A` chip or `1`–`6` tag button under the status bar (or the legend keys / sidebar rows) for a plain-language explanation: what to look for and what not to confuse it with.
+- Optional structure tags: `1` bullish_pullback, `2` bearish_rebound, `3` bottom_absorption, `4` top_absorption, `5` deep_valley (深凹), `6` deep_peak (深凸). Each key toggles the tag on the current segment (press again to remove) and does **not** advance; tags can be set before or after the primary label, combine with any primary label, and never affect completion or export. The `1`–`6` squares in the status-bar legend row do the same with the mouse.
+- `C` cycles `label_confidence` (or click `C conf` in the legend row), `M` toggles blind / assisted audit mode.
+- Not sure what a label means? Hover over `U/D/O/S/T/A`, `tags` or any `1`–`6` square in the legend row (also `C`, `M`, the current label, sidebar rows) for a plain-language explanation, or click 「查看标注手册」 at the end of that row for the one-page manual (`/manual.html`, opens in a new tab).
 
 Full hotkey reference + label workflow: [CLAUDE.md §"Segment Label Workflow"](CLAUDE.md).
 

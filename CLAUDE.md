@@ -126,9 +126,10 @@ block's `params_hash`, not as named fields in the JSON contract.
 | Console rescue for tabs without draft support | [scripts/rescue-draft-from-console.js](scripts/rescue-draft-from-console.js) |
 | Unit tests (`npm test`, vitest) | `src/**/*.test.ts`, fixtures in `src/test/` |
 | Candle + per-segment overlay + boundary markers | [src/components/chart/KlineChart.tsx](src/components/chart/KlineChart.tsx) |
-| Per-segment info bar, primary-label / tag rows, hotkey legend | [src/components/StatusStrip.tsx](src/components/StatusStrip.tsx) |
-| Plain-language help for every primary label and tag (hover copy) | [src/lib/labelHelp.ts](src/lib/labelHelp.ts) |
+| Two-row status strip: segment info + hotkey legend (1–6 tag toggles, clickable confidence, manual link) | [src/components/StatusStrip.tsx](src/components/StatusStrip.tsx) |
+| Plain-language help for every primary label, tag, confidence, mode (hover + manual copy) | [src/lib/labelHelp.ts](src/lib/labelHelp.ts) |
 | Viewport-clamped hover box + help card renderers | [src/components/HoverTip.tsx](src/components/HoverTip.tsx) |
+| One-page reviewer manual (second Vite entry `manual.html` → `src/manual.tsx`) | [src/components/LabelManual.tsx](src/components/LabelManual.tsx) |
 | Audit completeness panel + export-gate UI + local save trigger | [src/components/CoverageGate.tsx](src/components/CoverageGate.tsx) |
 | Pure multi-axis audit-coverage math + export gate | [src/lib/coverage.ts](src/lib/coverage.ts) |
 | LabelSet builder + canonical-hash signing | [src/lib/exporter.ts](src/lib/exporter.ts) |
@@ -141,7 +142,7 @@ block's `params_hash`, not as named fields in the JSON contract.
 Per segment the export carries the full `manual_regime_audit_v1` field set:
 
 - `primary_label` — set by the reviewer via the `U/D/O/S/T/A` hotkeys.
-- `structure_tags` — optional, toggled with `1–6` or the tag buttons. Positive-
+- `structure_tags` — optional, toggled with `1–6` or the `1`–`6` squares in the legend row. Positive-
   only evidence: absence is never a confirmed negative. See "Structure tags".
 - `label_confidence` — `high` default; `C` cycles / buttons set it (labeled
   segments only).
@@ -257,11 +258,16 @@ Ignored while typing in `INPUT` / `TEXTAREA`. Gated on `status === 'ready'`.
 | `M` | toggle session `audit_mode` blind / assisted | (ignored) |
 | `Space` | toggle all PL + HT_TRENDLINE overlays | toggle overlays |
 
-Hover help: every primary-label chip (row under the info bar), tag button,
-sidebar label row, and the `U/D/O/S/T/A` / `1-6` legend keys open a hover box
-with a plain-language explanation from [labelHelp.ts](src/lib/labelHelp.ts)
-(condensed from the strategy doc's Label Constitution; the doc stays the
-authority). Hover never labels; the box is pointer-transparent.
+Status strip is two rows on purpose (chart space): row 1 segment info, row 2
+workflow hint + legend. Hover help (plain language, from
+[labelHelp.ts](src/lib/labelHelp.ts), condensed from the strategy doc's Label
+Constitution; the doc stays the authority): legend `U/D/O/S/T/A` and `tags`
+(overviews), each `1`–`6` tag square, `C` / `M`, the current primary label and
+tag chips in row 1, and the sidebar label rows. Hover never labels; the box is
+pointer-transparent. 「查看标注手册」 at the end of row 2 opens `manual.html` in a
+new tab: one screen, workflow + principles + every label / tag card rendered
+from the same copy; no store or hotkeys on that page. Do not add label rows
+back to the strip.
 
 The 6 `primary_label` keys are the only keys that assign a label and advance.
 `P` (legacy pullback) is freed — pullback is a `structure_tag`. Keys with
