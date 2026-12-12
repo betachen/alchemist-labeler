@@ -22,6 +22,7 @@ import { computeCoverage } from './coverage'
 import { canonicalJson } from './canonicalJson'
 import { sha256Hex } from './sha256'
 import { LABEL_SET_VERSION } from './labelSetValidator'
+import { closesByMs, segmentLines } from './segmentGeometry'
 
 // manual_regime_audit_v1 — the active audit-sample label-set contract. This is
 // a BREAKING change from legacy `manual_v1`; downstream consumers must
@@ -126,6 +127,7 @@ function buildUnsignedLabelSet(input: BuildLabelSetInput): LabelSet {
   // dropped segments. This also catches the defensive acceptCurrent path
   // (overlay_revealed → accepted without a primary_label).
   const exportSegments: ExportSegment[] = []
+  const lines = segmentLines(segments, closesByMs(precompute), barStepMs)
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i]
     const terminal = seg.state === 'accepted' || seg.state === 'edited'
@@ -159,7 +161,9 @@ function buildUnsignedLabelSet(input: BuildLabelSetInput): LabelSet {
       annotator_provenance: annotatorProvenanceForMode(seg.audit_mode),
       sampling_reason:  seg.sampling_reason,
       source,
-      pl_slope: seg.pl_slope,
+      // Slope of the segment as labeled: precompute value when its bars are
+      // unchanged, recomputed from closes when a boundary edit moved them.
+      pl_slope: lines[i].slope,
       ht_trendline_slope: htSlopeForRange(precompute, start, end),
       reviewer_id:     reviewerId,
       reviewed_at_utc: toIso(seg.reviewed_at_ms),

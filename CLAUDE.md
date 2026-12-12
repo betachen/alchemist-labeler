@@ -133,6 +133,7 @@ block's `params_hash`, not as named fields in the JSON contract.
 | Audit completeness panel + export-gate UI + local save trigger | [src/components/CoverageGate.tsx](src/components/CoverageGate.tsx) |
 | Pure multi-axis audit-coverage math + export gate | [src/lib/coverage.ts](src/lib/coverage.ts) |
 | LabelSet builder + canonical-hash signing | [src/lib/exporter.ts](src/lib/exporter.ts) |
+| Effective PL line / slope per segment after boundary edits (chart, strip, export) | [src/lib/segmentGeometry.ts](src/lib/segmentGeometry.ts) |
 | Canonical JSON (sorted keys, no whitespace) | [src/lib/canonicalJson.ts](src/lib/canonicalJson.ts) |
 | SHA-256 hex (browser `crypto.subtle`) | [src/lib/sha256.ts](src/lib/sha256.ts) |
 | Manifest hash signer (one-shot script) | [scripts/sign-manifest.mjs](scripts/sign-manifest.mjs) |
@@ -322,6 +323,16 @@ Built by [src/lib/exporter.ts](src/lib/exporter.ts). Schema matches the
 Per-segment fields: `primary_label`, sorted `structure_tags`,
 `label_confidence`, `audit_mode`, `sampling_reason`, `source`, `pl_slope`,
 `ht_trendline_slope`, `reviewer_id`, `reviewed_at_utc`, `reviewer_note`.
+
+`pl_slope` is the slope (price per bar, `(close_last - close_first) / bars`,
+the alchemist-weaklabel rule) over the segment's effective bars: the
+precompute value byte-for-byte when its first/last bar are unchanged,
+recomputed from bar closes for an edited segment and the segment after it
+(`segmentLines` in [segmentGeometry.ts](src/lib/segmentGeometry.ts); the chart's
+pink line and the strip's `slope:` use the same helper, live while editing).
+Files signed before this fix carry the stale precompute slope on edited
+segments; no consumer reads `pl_slope`. `ht_trendline_slope` always used the
+effective range.
 
 `structure_tags` MUST be canonical-sorted (`STRUCTURE_TAG_ORDER` in
 [segment.ts](src/types/segment.ts), via `sortStructureTags`) before hashing —

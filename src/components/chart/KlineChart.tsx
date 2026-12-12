@@ -13,6 +13,7 @@ import { useLabelSession } from '../../stores/labelSessionStore'
 import type { Candle } from '../../types/market'
 import type { PrimaryLabel } from '../../types/segment'
 import type { Segment } from '../../types/segment'
+import { closesByMs, segmentLines } from '../../lib/segmentGeometry'
 
 const SPLIT_MIN = 0.35
 const SPLIT_MAX = 0.88
@@ -120,10 +121,23 @@ export function KlineChart() {
   const editSegIdx       = useLabelSession((s) => s.edit.segIdx)
   const editPendingEndMs = useLabelSession((s) => s.edit.pendingEndMs)
   const setEditEnd       = useLabelSession((s) => s.setEditEnd)
+  const barStepMs        = useLabelSession((s) => s.barStepMs)
 
   const boundaries = useMemo(
     () => resolveBoundaries(segments, editActive ? editSegIdx : null, editPendingEndMs),
     [segments, editActive, editSegIdx, editPendingEndMs],
+  )
+  // PL line per segment on its effective bars: a moved boundary re-anchors the
+  // moved segment and the next one on the bar closes (unmoved = precompute).
+  const plLines = useMemo(
+    () => precompute
+      ? segmentLines(
+          segments, closesByMs(precompute), barStepMs,
+          editActive && editSegIdx !== null && editPendingEndMs !== null
+            ? { segIdx: editSegIdx, endMs: editPendingEndMs } : null,
+        )
+      : [],
+    [precompute, segments, barStepMs, editActive, editSegIdx, editPendingEndMs],
   )
 
   const recomputeLabelBadges = useCallback(() => {
@@ -136,12 +150,13 @@ export function KlineChart() {
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i]
       const b = boundaries[i]
-      if (!b) continue
+      const line = plLines[i]
+      if (!b || !line) continue
 
       const startX = chart.timeScale().timeToCoordinate(Math.floor(b.start_ms / 1000) as UTCTimestamp)
       const endX   = chart.timeScale().timeToCoordinate(Math.floor(b.end_ms   / 1000) as UTCTimestamp)
-      const startY = candle.priceToCoordinate(seg.pl_start_price)
-      const endY   = candle.priceToCoordinate(seg.pl_end_price)
+      const startY = candle.priceToCoordinate(line.startPrice)
+      const endY   = candle.priceToCoordinate(line.endPrice)
       if (startX === null || endX === null || startY === null || endY === null) continue
       const left = (startX + endX) / 2
       const top  = (startY + endY) / 2
@@ -154,7 +169,7 @@ export function KlineChart() {
     }
     setLabelBadges(next)
     setWeakLabelBadges(weakNext)
-  }, [boundaries, segments, sessionAuditMode])
+  }, [boundaries, plLines, segments, sessionAuditMode])
 
   // ── Init chart once ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -347,15 +362,15 @@ export function KlineChart() {
     if (!precompute) return
     const pls = plRefsRef.current
     const hts = htRefsRef.current
-    if (pls.length !== segments.length) return
+    if (pls.length !== segments.length || plLines.length !== segments.length) return
 
     const ht = precompute.ht_trendline
     for (let i = 0; i < segments.length; i++) {
-      const seg = segments[i]
-      const b   = boundaries[i]
+      const b    = boundaries[i]
+      const line = plLines[i]
       pls[i].setData([
-        { time: Math.floor(b.start_ms / 1000) as UTCTimestamp, value: seg.pl_start_price },
-        { time: Math.floor(b.end_ms   / 1000) as UTCTimestamp, value: seg.pl_end_price },
+        { time: Math.floor(b.start_ms / 1000) as UTCTimestamp, value: line.startPrice },
+        { time: Math.floor(b.end_ms   / 1000) as UTCTimestamp, value: line.endPrice },
       ])
       const slice: { time: UTCTimestamp; value: number }[] = []
       for (const e of ht) {
@@ -366,7 +381,7 @@ export function KlineChart() {
       hts[i].setData(slice)
     }
     requestAnimationFrame(recomputeLabelBadges)
-  }, [precompute, segments, boundaries, recomputeLabelBadges])
+  }, [precompute, segments, boundaries, plLines, recomputeLabelBadges])
 
   // ── Sync per-segment visibility ────────────────────────────────────────
   useEffect(() => {

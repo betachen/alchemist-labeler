@@ -6,6 +6,7 @@ import {
   AUDIT_MODE_HELP, CONFIDENCE_HELP, PRIMARY_LABEL_HELP, STRUCTURE_TAG_HELP, TAG_USAGE_NOTE,
 } from '../lib/labelHelp'
 import { HelpOverview, HoverTip, LabelHelpCard } from './HoverTip'
+import { closesByMs, segmentLines } from '../lib/segmentGeometry'
 
 function fmtUtc(ms: number): string {
   const d = new Date(ms)
@@ -160,6 +161,13 @@ export function StatusStrip() {
   const labelText = seg.primary_label ?? '—'
   const suggestedLabel = seg.suggested_label
   const activeTags = sortStructureTags(seg.structure_tags)
+  // Slope over the segment's effective bars (live while dragging the end).
+  const slope = precompute
+    ? segmentLines(
+        segments, closesByMs(precompute), barStepMs,
+        editActive && editPendingEnd !== null ? { segIdx: currentIdx, endMs: editPendingEnd } : null,
+      )[currentIdx].slope
+    : seg.pl_slope
 
   return (
     <div className="flex flex-col bg-[#0f1318] border-b border-[#2b3139] shrink-0">
@@ -221,7 +229,7 @@ export function StatusStrip() {
         </span>
 
         <span className="text-gray-500">slope:</span>
-        <span className="font-mono text-gray-300">{seg.pl_slope.toFixed(2)}</span>
+        <span className="font-mono text-gray-300">{slope.toFixed(2)}</span>
 
         <span className="ml-auto flex items-center gap-3">
           <span className="text-gray-500 font-mono">
