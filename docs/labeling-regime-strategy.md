@@ -233,7 +233,16 @@ bullish_pullback
 bearish_rebound
 bottom_absorption
 top_absorption
+deep_valley        (added 2026-12, hotkey 5)
+deep_peak          (added 2026-12, hotkey 6)
 ```
+
+The tag vocabulary is append-only: existing positions never move and new tags
+go on the tail. Each exported file records the vocabulary it was labeled with
+(`structure_tag_vocabulary`); a tag outside a file's vocabulary was not
+assessed in that file and must never be read as "absent". Tags are optional
+positive-only evidence even inside the vocabulary. Field definitions and
+consumer rules: [deep-structure-tags.md](deep-structure-tags.md).
 
 Future tags may include:
 
@@ -259,6 +268,8 @@ Suggested v1 training use:
 | `bearish_rebound` tag | Rebound inside a downtrend | Analysis tag; context-dependent active sample later |
 | `bottom_absorption` tag | Selling pressure digestion after a selloff | Analysis/audit tag; excluded from v1 core regime training |
 | `top_absorption` tag | Buying pressure digestion after an upward impulse | Analysis/audit tag; excluded from v1 core regime training |
+| `deep_valley` tag | Deep concave excursion with a large recovery (V / U) | Structure-research tag; never changes the primary label or training pool |
+| `deep_peak` tag | Deep convex excursion with a large retracement (inverted V / U) | Structure-research tag; never changes the primary label or training pool |
 
 `ambiguous` is not a failure. It is a safety valve that prevents forced labels.
 
@@ -474,6 +485,43 @@ diagnostic trains absorption explicitly, define a separate absorption target
 instead of silently changing v1 core-regime semantics.
 
 Suggested sample weight: zero for core regime training in v1.
+
+### deep_valley tag (深凹)
+
+Required:
+
+- Price makes a clear downward excursion that forms a deep concave shape.
+- The excursion is then recovered by a large move, so the whole reads as a V
+  or U.
+
+Allowed:
+
+- Asymmetric slopes on the two sides.
+- Local chop at the bottom.
+
+Phase 1 is visual judgement only: no ATR, amplitude, duration or recovery-ratio
+threshold is imposed. Combine with whatever primary label the segment deserves
+(not limited to `oscillation`); a deep valley inside a range often stays
+`oscillation`, one that resolves a selloff may be `transition`, etc.
+
+Training use: structure research only. The tag never changes the primary
+label, coverage gate or core regime pool.
+
+### deep_peak tag (深凸)
+
+Required:
+
+- Price makes a clear upward excursion that forms a high convex shape.
+- The excursion is then given back by a large move, so the whole reads as an
+  inverted V or inverted U.
+
+Allowed:
+
+- Asymmetric slopes on the two sides.
+- Local chop at the top.
+
+Same rules as `deep_valley`: visual judgement, no numeric threshold, any
+primary label, structure research only.
 
 ### oscillation
 

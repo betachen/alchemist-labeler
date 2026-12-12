@@ -5,11 +5,14 @@ Standalone TS/React tool for producing regime label JSON to feed
 the alchemist main repo.
 
 Current shipped code implements the `manual_regime_audit_v1` two-layer audit
-schema (阶段 2a). Migrated: the label model, export contract, multi-axis
-coverage, filename suffix, and primary-label hotkeys. Still fixed-default
-pending 阶段 2b: the structure-tag picker, the `label_confidence` input, the
-blind/assisted `audit_mode` toggle, and explicit audit-sample selection — see
-"阶段 2a scope" below. The contract is described in
+schema: 阶段 2a (label model, export contract, multi-axis coverage, filename
+suffix, primary-label hotkeys) plus 阶段 2b (structure-tag picker,
+`label_confidence` input, blind/assisted `audit_mode` toggle) plus the
+2026-12 deep-structure extension (`deep_valley` / `deep_peak`, hotkeys 5/6) and
+working-draft persistence. Still pending: explicit audit-sample selection — see
+"Label input scope" below. Deep-structure field definitions, compatibility and
+the instance-upgrade runbook: [docs/deep-structure-tags.md](docs/deep-structure-tags.md).
+The contract is described in
 [docs/labeling-regime-strategy.md](docs/labeling-regime-strategy.md) and the
 sibling alchemist task `docs/tasks/signal-substrate-v1.md`. Legacy `manual_v1`
 is fully removed from this codebase — only old `.manual_v1.json` files on disk
@@ -114,9 +117,18 @@ block's `params_hash`, not as named fields in the JSON contract.
 | Manifest / precompute / bar types | [src/types/manifest.ts](src/types/manifest.ts) |
 | Segment + label-state types + display helpers | [src/types/segment.ts](src/types/segment.ts) |
 | Session + segment label transitions | [src/stores/labelSessionStore.ts](src/stores/labelSessionStore.ts) |
-| Global keyboard router (all hotkeys) | [src/hooks/useLabelHotkeys.ts](src/hooks/useLabelHotkeys.ts) |
+| Global keyboard router (all hotkeys; `routeLabelHotkey` is unit-tested) | [src/hooks/useLabelHotkeys.ts](src/hooks/useLabelHotkeys.ts) |
+| Draft build / restore / label_set import (pure) | [src/lib/draft.ts](src/lib/draft.ts) |
+| Draft autosave + restore-on-load + leave-page guard | [src/hooks/useDraftPersistence.ts](src/hooks/useDraftPersistence.ts) |
+| Draft export / import UI | [src/components/DraftPanel.tsx](src/components/DraftPanel.tsx) |
+| Reader-side label_set validator (old + new files) | [src/lib/labelSetValidator.ts](src/lib/labelSetValidator.ts) |
+| label_set verify CLI (`npm run verify:labels -- <files>`) | [scripts/verify-label-set.ts](scripts/verify-label-set.ts) |
+| Console rescue for tabs without draft support | [scripts/rescue-draft-from-console.js](scripts/rescue-draft-from-console.js) |
+| Unit tests (`npm test`, vitest) | `src/**/*.test.ts`, fixtures in `src/test/` |
 | Candle + per-segment overlay + boundary markers | [src/components/chart/KlineChart.tsx](src/components/chart/KlineChart.tsx) |
-| Per-segment info bar + hotkey legend | [src/components/StatusStrip.tsx](src/components/StatusStrip.tsx) |
+| Per-segment info bar, primary-label / tag rows, hotkey legend | [src/components/StatusStrip.tsx](src/components/StatusStrip.tsx) |
+| Plain-language help for every primary label and tag (hover copy) | [src/lib/labelHelp.ts](src/lib/labelHelp.ts) |
+| Viewport-clamped hover box + help card renderers | [src/components/HoverTip.tsx](src/components/HoverTip.tsx) |
 | Audit completeness panel + export-gate UI + local save trigger | [src/components/CoverageGate.tsx](src/components/CoverageGate.tsx) |
 | Pure multi-axis audit-coverage math + export gate | [src/lib/coverage.ts](src/lib/coverage.ts) |
 | LabelSet builder + canonical-hash signing | [src/lib/exporter.ts](src/lib/exporter.ts) |
@@ -124,22 +136,70 @@ block's `params_hash`, not as named fields in the JSON contract.
 | SHA-256 hex (browser `crypto.subtle`) | [src/lib/sha256.ts](src/lib/sha256.ts) |
 | Manifest hash signer (one-shot script) | [scripts/sign-manifest.mjs](scripts/sign-manifest.mjs) |
 
-## 阶段 2a scope
+## Label input scope
 
-阶段 2a migrated the schema in code. Per segment the export carries the full
-`manual_regime_audit_v1` field set, but several inputs ship as fixed defaults
-pending 阶段 2b:
+Per segment the export carries the full `manual_regime_audit_v1` field set:
 
-- `primary_label` — set by the reviewer via the `U/D/O/S/T/A` hotkeys (live).
-- `structure_tags` — always `[]`. No tag picker yet; `tradable_structure`
-  coverage axis is degenerate (0) until 2b.
-- `label_confidence` — always `high`. No confidence picker yet.
-- `audit_mode` — always `blind`. No assisted-mode UI yet.
+- `primary_label` — set by the reviewer via the `U/D/O/S/T/A` hotkeys.
+- `structure_tags` — optional, toggled with `1–6` or the tag buttons. Positive-
+  only evidence: absence is never a confirmed negative. See "Structure tags".
+- `label_confidence` — `high` default; `C` cycles / buttons set it (labeled
+  segments only).
+- `audit_mode` — session toggle `M` (blind / assisted), captured per segment
+  when the primary label is assigned.
 - `sampling_reason` — sourced per segment from the precompute's weak-label
   layer (`system_opinions[idx].sampling_bucket`); falls back to
   `random_baseline_samples` when the precompute carries no system opinions.
   The precompute weak-label layer is parsed but NOT displayed (decision:
   "system_opinions 仅数据接入").
+
+## Structure tags
+
+`STRUCTURE_TAG_ORDER` in [segment.ts](src/types/segment.ts) is APPEND-ONLY and
+is the contract: index i ↔ hotkey `Digit(i+1)` ↔ canonical sort position ↔
+exported `structure_tag_vocabulary`. Current 6: `bullish_pullback`,
+`bearish_rebound`, `bottom_absorption`, `top_absorption` (阶段 2b),
+`deep_valley`, `deep_peak` (2026-12, visual judgement, no numeric threshold).
+`HISTORICAL_STRUCTURE_TAG_VOCABULARIES` lists every vocabulary a v1 file was
+signed with (4-tag, 6-tag); the validator accepts exactly those.
+
+Rules (enforced in [labelSessionStore.ts](src/stores/labelSessionStore.ts)):
+
+- `toggleStructureTag` works in ANY segment state (tags may precede the primary
+  label), never advances, never changes `state` / `primary_label` /
+  `reviewed_at_ms`. Blocked only during a boundary edit.
+- Tags never enter the export gate or `reviewed_coverage`.
+- Consumers read a (segment, tag) pair as `present` / `not_tagged` /
+  `not_available` against THAT FILE's `structure_tag_vocabulary`
+  (`structureTagStatus` in [labelSetValidator.ts](src/lib/labelSetValidator.ts)).
+  Files signed before 2026-12 read `deep_valley` / `deep_peak` as
+  `not_available` — never as "absent".
+- Adding a tag: append to `StructureTag`, `STRUCTURE_TAG_ORDER`,
+  `STRUCTURE_TAG_HELP` ([labelHelp.ts](src/lib/labelHelp.ts)), push the new full order onto
+  `HISTORICAL_STRUCTURE_TAG_VOCABULARIES`, keep `label_set_version`, and update
+  [docs/deep-structure-tags.md](docs/deep-structure-tags.md)-style consumer notes
+  (alchemist `tools/research/human_labels/assets.py` has a fixed vocabulary).
+
+## Draft persistence (unsaved progress)
+
+A label_set can only be saved once every segment is terminal, so partial work
+lives in memory. [useDraftPersistence.ts](src/hooks/useDraftPersistence.ts)
+autosaves an unsigned `alchemist_labeler_draft_v1` snapshot to localStorage
+(key `alchemist-labeler:draft:<manifest>:<window_id>`, per origin = host:port)
+on every label mutation (`revision` bump), restores it on every window load
+(`loadSeq`), moves an incompatible draft aside instead of overwriting it, and
+prompts on page unload while `revision > savedRevision`. The draft panel
+exports / imports draft files (cross-port / cross-instance moves) and imports a
+signed label_set to resume a saved window. Imports are strict
+([draft.ts](src/lib/draft.ts)): window, `is_range`, `segmenter`, segment count
+and every precompute boundary must match; label_sets must verify. Drafts are
+never written to the label output dir. `useSessionBootstrap` is cancel-safe so
+the StrictMode double mount cannot reset a restored session.
+
+Never restart, hot-edit, or overwrite a running labeler instance that may hold
+unsaved work in a tab: deploy side-by-side with its own Vite `cacheDir` and
+migrate via draft files, unless the user accepts losing it (notes in
+[docs/deep-structure-tags.md](docs/deep-structure-tags.md) §3).
 
 ## Segment Label Workflow
 
@@ -192,13 +252,25 @@ Ignored while typing in `INPUT` / `TEXTAREA`. Gated on `status === 'ready'`.
 | `Enter` | (ignored) | commit edit |
 | `←` / `→` | prev / next segment | shift end by ±1 bar |
 | `N` | jump to next `unreviewed` segment | (ignored) |
+| `1`–`6` | toggle structure tag `STRUCTURE_TAG_ORDER[n-1]` on the current segment (5 = `deep_valley`, 6 = `deep_peak`); no advance | (ignored) |
+| `C` | cycle `label_confidence` (labeled segments) | (ignored) |
+| `M` | toggle session `audit_mode` blind / assisted | (ignored) |
 | `Space` | toggle all PL + HT_TRENDLINE overlays | toggle overlays |
 
-The 6 `primary_label` keys are the only label hotkeys. `P` (legacy pullback)
-is freed — pullback is now a `structure_tag`, not a primary label, and there
-is no tag-picker hotkey yet (阶段 2b). There is no accept/reject review step:
+Hover help: every primary-label chip (row under the info bar), tag button,
+sidebar label row, and the `U/D/O/S/T/A` / `1-6` legend keys open a hover box
+with a plain-language explanation from [labelHelp.ts](src/lib/labelHelp.ts)
+(condensed from the strategy doc's Label Constitution; the doc stays the
+authority). Hover never labels; the box is pointer-transparent.
+
+The 6 `primary_label` keys are the only keys that assign a label and advance.
+`P` (legacy pullback) is freed — pullback is a `structure_tag`. Keys with
+`Ctrl` / `Cmd` / `Alt` held are ignored (browser shortcuts never label), and an
+auto-repeating held digit does not re-toggle a tag. Mouse-clicked tag /
+confidence buttons do not keep focus, so a later `Space` / `Enter` reaches the
+router instead of re-clicking the button. There is no accept/reject review step:
 labeling is direct — choose a primary label, advance, and optionally navigate
-back to change it or edit the boundary.
+back to change it, toggle tags, or edit the boundary.
 
 ## Audit Export Gate (manual_regime_audit_v1)
 
@@ -249,6 +321,17 @@ Per-segment fields: `primary_label`, sorted `structure_tags`,
 [segment.ts](src/types/segment.ts), via `sortStructureTags`) before hashing —
 `canonicalJson` sorts object keys but not array elements, so two equivalent tag
 sets only hash identically if the exporter sorts the array.
+
+`structure_tag_vocabulary` and the keys of both `tradable_structure_bars_*`
+coverage blocks are the full `STRUCTURE_TAG_ORDER` (6 tags since 2026-12; files
+signed earlier carry 4). Tag coverage: each segment adds its half-open bar
+count to every tag it carries (all-confidence), and to the high-confidence
+block when `label_confidence == 'high'`. A tag toggle changes the hash but does
+not restamp `reviewed_at_ms` / `created_at_utc`.
+
+The signing rule is pinned by `src/test/goldenOldLabelSet.ts` (signed by an
+independent Python implementation) and by `npm run verify:labels` over the
+historical files.
 
 The export contract:
 

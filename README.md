@@ -129,6 +129,9 @@ Any failure surfaces as a "Session refused" page with the specific reason.
 - Press `E`, then `←` / `→`, then `Enter` to nudge the segment's end boundary by N bars; a real boundary move marks the segment as `edited`.
 - Press `←` / `→` to navigate, `N` to jump to the next unreviewed segment.
 - `Space` shows or hides all PL + HT_TRENDLINE overlays at once for chart context.
+- Optional structure tags: `1` bullish_pullback, `2` bearish_rebound, `3` bottom_absorption, `4` top_absorption, `5` deep_valley (深凹), `6` deep_peak (深凸). Each key toggles the tag on the current segment (press again to remove) and does **not** advance; tags can be set before or after the primary label, combine with any primary label, and never affect completion or export. The tag buttons under the status bar do the same with the mouse.
+- `C` cycles `label_confidence`, `M` toggles blind / assisted audit mode.
+- Not sure what a label means? Hover over any `U/D/O/S/T/A` chip or `1`–`6` tag button under the status bar (or the legend keys / sidebar rows) for a plain-language explanation: what to look for and what not to confuse it with.
 
 Full hotkey reference + label workflow: [CLAUDE.md §"Segment Label Workflow"](CLAUDE.md).
 
@@ -153,6 +156,23 @@ file is written as
 Two consecutive Save clicks with no intervening label edits produce
 byte-identical files (deterministic via `reviewed_at_ms` tracking — see
 [CLAUDE.md §"Export determinism"](CLAUDE.md)).
+
+Verify any saved file (old 4-tag or new 6-tag) with
+`npm run verify:labels -- <file>.manual_regime_audit_v1.json`.
+
+### Unsaved progress (drafts)
+
+Until every segment is labeled the window cannot be saved, so the labeler
+autosaves a working draft in this browser (localStorage, per `host:port`) after
+every change and restores it when the window is reopened; leaving the page with
+changes not covered by a Save asks for confirmation. The **草稿** area in the
+right sidebar exports the draft as `<window_id>.labeler-draft.json` and imports
+a draft — or a signed label_set, to resume a saved window — e.g. to move work to
+another port, browser or labeler instance. For a tab running an older labeler
+without drafts, paste
+[scripts/rescue-draft-from-console.js](scripts/rescue-draft-from-console.js)
+into its DevTools console (read-only, no reload) to download its draft. Details
+and the side-by-side upgrade runbook: [docs/deep-structure-tags.md](docs/deep-structure-tags.md).
 
 ### 7. Feed 阶段 b (~10 sec)
 
@@ -182,6 +202,8 @@ cp /data/alchemist-labeler/labels/btcusdt-15m-2023-02.manual_regime_audit_v1.jso
 npm run dev       # Vite dev server on :5173 (HMR)
 npm run build     # tsc strict + vite build → dist/
 npm run preview   # serve the built dist/ — sanity check pre-release
+npm test          # vitest unit tests (hotkeys, tags, coverage, export/verify, drafts)
+npm run verify:labels -- <files>   # verify signed label_set files
 ```
 
 ## Failure modes you may hit
@@ -205,8 +227,10 @@ npm run preview   # serve the built dist/ — sanity check pre-release
   excluded), never one `active_coverage` number — the export gate is audit
   completeness, so it cannot be gamed by spamming one label (load-bearing
   invariant #5).
-- `structure_tags`, `label_confidence`, and `audit_mode` ship as fixed
-  defaults in 阶段 2a — the tag picker, confidence input, and blind/assisted
-  toggle land in 阶段 2b. See [CLAUDE.md §"阶段 2a scope"](CLAUDE.md).
+- `structure_tags` are optional, positive-only evidence. The vocabulary is
+  append-only (6 tags since 2026-12); each file's `structure_tag_vocabulary`
+  says which tags were available, so a tag outside it means "not assessed",
+  never "absent". See [CLAUDE.md §"Structure tags"](CLAUDE.md) and
+  [docs/deep-structure-tags.md](docs/deep-structure-tags.md).
 - Single labeler in v1 (`betachen` hard-coded). Multi-labeler / agreement
   tooling is deferred.

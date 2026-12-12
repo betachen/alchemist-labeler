@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { useSessionBootstrap } from './hooks/useSessionBootstrap'
 import { useLabelHotkeys } from './hooks/useLabelHotkeys'
+import { useDraftPersistence } from './hooks/useDraftPersistence'
 import { useLabelSession } from './stores/labelSessionStore'
 import { KlineChart } from './components/chart/KlineChart'
 import { StatusStrip } from './components/StatusStrip'
@@ -32,6 +33,7 @@ function Refusal({ message }: { message: string }) {
 function App() {
   useSessionBootstrap()
   useLabelHotkeys()
+  useDraftPersistence()
   const status                 = useLabelSession((s) => s.status)
   const errorMessage           = useLabelSession((s) => s.errorMessage)
   const manifest               = useLabelSession((s) => s.manifest)

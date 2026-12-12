@@ -53,6 +53,11 @@ export function useSessionBootstrap(): void {
 
     beginLoading(manifestVersion, windowId)
 
+    // StrictMode (dev) mounts effects twice. Without this guard both loads call
+    // setReady, and the second one would silently reset any labels / restored
+    // draft applied after the first.
+    let cancelled = false
+
     void (async () => {
       try {
         // 1. Fetch + validate manifest.
@@ -132,10 +137,11 @@ export function useSessionBootstrap(): void {
           }
         }
 
-        setReady(manifest, window, precompute)
+        if (!cancelled) setReady(manifest, window, precompute)
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e))
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e))
       }
     })()
+    return () => { cancelled = true }
   }, [beginLoading, setReady, setError])
 }

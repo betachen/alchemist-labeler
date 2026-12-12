@@ -1,7 +1,22 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useLabelSession } from '../stores/labelSessionStore'
 import { computeCoverage } from '../lib/coverage'
 import { buildAndSignLabelSet, saveLabelSetToData } from '../lib/exporter'
+import { STRUCTURE_TAG_ORDER } from '../types/segment'
+import type { PrimaryLabel, StructureTag } from '../types/segment'
+import { PRIMARY_LABEL_HELP, STRUCTURE_TAG_HELP, TAG_USAGE_NOTE } from '../lib/labelHelp'
+import { DraftPanel } from './DraftPanel'
+import { HoverTip, LabelHelpCard } from './HoverTip'
+
+const primaryTip = (label: PrimaryLabel) => <LabelHelpCard help={PRIMARY_LABEL_HELP[label]} value={label} />
+
+// Tags 1–4 (阶段 2b) and the 5/6 deep-structure tags share one coverage block
+// (`tradable_structure_bars_*`, keyed by the full vocabulary) but are listed in
+// two groups so the deep tags read as their own research axis.
+const TAG_GROUPS: { title: string; tags: readonly StructureTag[] }[] = [
+  { title: 'Structure Tags 1–4 (all-conf bars)', tags: STRUCTURE_TAG_ORDER.slice(0, 4) },
+  { title: 'Deep Structure 5–6 (all-conf bars)', tags: STRUCTURE_TAG_ORDER.slice(4) },
+]
 
 // manual_regime_audit_v1 audit completeness panel. Replaces the legacy
 // manual_v1 single 30%-active-coverage gate (see docs/labeling-regime-strategy
@@ -14,12 +29,14 @@ interface StatRowProps {
   value: string
   labelTone?: string
   valueTone?: string
+  tip?: ReactNode
 }
 
-function StatRow({ label, value, labelTone, valueTone }: StatRowProps) {
+function StatRow({ label, value, labelTone, valueTone, tip }: StatRowProps) {
+  const text = <span className={(labelTone ?? 'text-gray-500') + (tip ? ' cursor-help' : '')}>{label}</span>
   return (
     <div className="flex justify-between">
-      <span className={labelTone ?? 'text-gray-500'}>{label}</span>
+      {tip ? <HoverTip tip={tip}>{text}</HoverTip> : text}
       <span className={valueTone ?? 'text-gray-300'}>{value}</span>
     </div>
   )
@@ -49,6 +66,7 @@ export function CoverageGate() {
   const reviewerId    = useLabelSession((s) => s.reviewerId)
   const manifest      = useLabelSession((s) => s.manifest)
   const markWindowSaved = useLabelSession((s) => s.markWindowSaved)
+  const markSaved       = useLabelSession((s) => s.markSaved)
 
   const [exportState, setExportState] = useState<
     | { kind: 'idle' }
@@ -61,6 +79,12 @@ export function CoverageGate() {
     () => computeCoverage(segments, barStepMs),
     [segments, barStepMs],
   )
+  const tagSegments = useMemo(() => {
+    const counts = {} as Record<StructureTag, number>
+    for (const t of STRUCTURE_TAG_ORDER) counts[t] = 0
+    for (const seg of segments) for (const t of seg.structure_tags) counts[t]++
+    return counts
+  }, [segments])
 
   if (status !== 'ready') return null
 
@@ -79,12 +103,21 @@ export function CoverageGate() {
   async function saveCurrentLabelSet(): Promise<boolean> {
     if (!precompute || !currentWindow || !windowId) return false
     setExportState({ kind: 'busy' })
+    // Sign the live snapshot and remember its revision; edits made while the
+    // save is in flight stay marked unsaved.
+    const live = useLabelSession.getState()
+    const revisionAtSave = live.revision
     try {
       const signed = await buildAndSignLabelSet({
-        window: currentWindow, precompute, segments, barStepMs, reviewerId,
+        window: currentWindow, precompute, segments: live.segments, barStepMs, reviewerId,
       })
       const saved = await saveLabelSetToData(signed, windowId, manifest?.label_output_subdir)
       markWindowSaved(windowId)
+      markSaved(revisionAtSave, {
+        content_hash_sha256: signed.content_hash_sha256,
+        path: saved.path,
+        saved_at_ms: Date.now(),
+      })
       setExportState({ kind: 'done', hash: signed.content_hash_sha256, path: saved.path })
       return true
     } catch (e) {
@@ -129,32 +162,39 @@ export function CoverageGate() {
         </Section>
 
         <Section title="Core Regime (high-conf bars)">
-          <StatRow label="uptrend"     labelTone="text-[#1D9E75]" value={`${core.uptrend} bars`} />
-          <StatRow label="downtrend"   labelTone="text-[#D85A30]" value={`${core.downtrend} bars`} />
-          <StatRow label="oscillation" labelTone="text-[#a78bfa]" value={`${core.oscillation} bars`} />
+          <StatRow label="uptrend"     labelTone="text-[#1D9E75]" value={`${core.uptrend} bars`} tip={primaryTip('uptrend')} />
+          <StatRow label="downtrend"   labelTone="text-[#D85A30]" value={`${core.downtrend} bars`} tip={primaryTip('downtrend')} />
+          <StatRow label="oscillation" labelTone="text-[#a78bfa]" value={`${core.oscillation} bars`} tip={primaryTip('oscillation')} />
           <div className="text-[10px] text-gray-600 pt-1 leading-relaxed">
             v1 cc-v1 fit consumes only uptrend + oscillation; downtrend counted
             for the future state-space.
           </div>
         </Section>
 
-        <Section title="Tradable Structure (all-conf bars)">
-          <StatRow label="bullish_pullback"  value={`${tags.bullish_pullback} bars`} />
-          <StatRow label="bearish_rebound"   value={`${tags.bearish_rebound} bars`} />
-          <StatRow label="bottom_absorption" value={`${tags.bottom_absorption} bars`} />
-          <StatRow label="top_absorption"    value={`${tags.top_absorption} bars`} />
-          <div className="text-[10px] text-gray-600 pt-1 leading-relaxed">
-            structure-tag picker lands in 阶段 2b — 0 expected for now.
-          </div>
-        </Section>
+        {TAG_GROUPS.map((group) => (
+          <Section key={group.title} title={group.title}>
+            {group.tags.map((tag) => (
+              <StatRow
+                key={tag}
+                label={`${STRUCTURE_TAG_ORDER.indexOf(tag) + 1} ${STRUCTURE_TAG_HELP[tag].short}`}
+                tip={<LabelHelpCard help={STRUCTURE_TAG_HELP[tag]} value={tag} note={TAG_USAGE_NOTE} />}
+                value={`${tags[tag]} bars · ${tagSegments[tag]} seg`}
+                valueTone={tags[tag] > 0 ? 'text-gray-200' : 'text-gray-600'}
+              />
+            ))}
+          </Section>
+        ))}
+        <div className="px-4 pb-3 -mt-1 text-[10px] text-gray-600 leading-relaxed border-b border-[#2b3139]">
+          结构标签可选、只记录“有”：不计入完成率与导出资格，可与任意主标签组合；未打标签不等于确认不存在。
+        </div>
 
         <Section title="Risk Filter / Excluded">
           <StatRow label="transition" labelTone="text-[#f59e0b]"
-            value={`${report.risk_filter_bars_all_confidence.transition} bars`} />
+            value={`${report.risk_filter_bars_all_confidence.transition} bars`} tip={primaryTip('transition')} />
           <StatRow label="sideways"
-            value={`${report.excluded_low_weight_bars.sideways} bars`} />
+            value={`${report.excluded_low_weight_bars.sideways} bars`} tip={primaryTip('sideways')} />
           <StatRow label="ambiguous"
-            value={`${report.excluded_low_weight_bars.ambiguous} bars`} />
+            value={`${report.excluded_low_weight_bars.ambiguous} bars`} tip={primaryTip('ambiguous')} />
         </Section>
 
         <Section title="Segments">
@@ -170,6 +210,7 @@ export function CoverageGate() {
       </div>
 
       <div className="px-4 py-3 border-t border-[#2b3139]">
+        <DraftPanel />
         <div className="grid grid-cols-2 gap-2 mb-3">
           <button
             type="button"

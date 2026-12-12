@@ -21,12 +21,17 @@ import type { CoverageReport } from './coverage'
 import { computeCoverage } from './coverage'
 import { canonicalJson } from './canonicalJson'
 import { sha256Hex } from './sha256'
+import { LABEL_SET_VERSION } from './labelSetValidator'
 
 // manual_regime_audit_v1 — the active audit-sample label-set contract. This is
 // a BREAKING change from legacy `manual_v1`; downstream consumers must
 // hard-reject unknown versions. Schema mirrors signal-substrate-v1.md
 // §"label_set JSON schema (manual_regime_audit_v1 draft)".
-const LABEL_SET_VERSION = 'manual_regime_audit_v1'
+//
+// The deep_valley / deep_peak extension is ADDITIVE and keeps this version:
+// `structure_tag_vocabulary` (and the keys of the tradable_structure coverage
+// blocks) now list 6 tags instead of 4, appended in STRUCTURE_TAG_ORDER. Each
+// file self-describes which tags were available; the hash rule is unchanged.
 
 const COVERAGE_DOC =
   'Coverage metrics are multi-axis and count all labeled primary classes/tags ' +

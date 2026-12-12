@@ -16,6 +16,11 @@ export type StructureTag =
   | 'bearish_rebound'
   | 'bottom_absorption'
   | 'top_absorption'
+  // Appended 2026-12 (hotkeys 5/6). Visual-judgement deep concave / convex
+  // excursion with a large recovery; no ATR / amplitude / duration / recovery
+  // threshold in phase 1. See docs/labeling-regime-strategy.md.
+  | 'deep_valley'
+  | 'deep_peak'
 
 // Reviewer-self-reported at label time. v1 training starts with `high` only.
 export type LabelConfidence = 'high' | 'medium' | 'low'
@@ -67,15 +72,46 @@ export const PRIMARY_VOCABULARY: readonly PrimaryLabel[] = [
 ]
 
 // Canonical enum order for `structure_tags`. Export MUST sort tags by this
-// order so two equivalent labels produce the same content hash. v1 ships these
-// 4; reserved future tags (impulse, failed_breakout, rejection, compression,
-// exhaustion) would extend the tail. Also serves as `structure_tag_vocabulary`.
+// order so two equivalent labels produce the same content hash. Also serves as
+// the exported `structure_tag_vocabulary`, and index i maps to hotkey Digit(i+1).
+//
+// APPEND-ONLY. The order is part of the contract: existing positions never move
+// (old files sort their tags by the first 4 entries), and new tags go on the
+// tail. Reserved future tags (impulse, failed_breakout, rejection, compression,
+// exhaustion) would extend the tail after deep_peak.
 export const STRUCTURE_TAG_ORDER: readonly StructureTag[] = [
   'bullish_pullback',
   'bearish_rebound',
   'bottom_absorption',
   'top_absorption',
+  'deep_valley',
+  'deep_peak',
 ]
+
+// Every `structure_tag_vocabulary` a manual_regime_audit_v1 file has been
+// exported with, oldest first. Each is a prefix of STRUCTURE_TAG_ORDER. A file's
+// own vocabulary says which tags its reviewer COULD set: a tag outside it was
+// not available at label time, so its absence means "not assessed", never
+// "reviewer confirmed absent".
+export const HISTORICAL_STRUCTURE_TAG_VOCABULARIES: readonly (readonly StructureTag[])[] = [
+  STRUCTURE_TAG_ORDER.slice(0, 4), // 阶段 2a/2b: the original four tags
+  STRUCTURE_TAG_ORDER,             // 2026-12: + deep_valley, deep_peak
+]
+
+// Reviewer-facing names / plain-language help for each tag live in
+// src/lib/labelHelp.ts (STRUCTURE_TAG_HELP).
+
+const STRUCTURE_TAG_SET: ReadonlySet<string> = new Set<string>(STRUCTURE_TAG_ORDER)
+
+export function isStructureTag(value: unknown): value is StructureTag {
+  return typeof value === 'string' && STRUCTURE_TAG_SET.has(value)
+}
+
+const PRIMARY_LABEL_SET: ReadonlySet<string> = new Set<string>(PRIMARY_VOCABULARY)
+
+export function isPrimaryLabel(value: unknown): value is PrimaryLabel {
+  return typeof value === 'string' && PRIMARY_LABEL_SET.has(value)
+}
 
 // core_regime axis — primary labels that feed (or will feed) regime training.
 // v1 cc-v1 emission fit consumes only {uptrend, oscillation}; `downtrend` is
@@ -109,7 +145,8 @@ export interface Segment {
   // Layer 1: the human regime label. null until the reviewer marks the segment.
   primary_label: PrimaryLabel | null
   // Layer 2: optional analysis tags. Stored in click order; exporter sorts to
-  // STRUCTURE_TAG_ORDER before hashing.
+  // STRUCTURE_TAG_ORDER before hashing. May be set before the primary label;
+  // never part of the export gate.
   structure_tags: StructureTag[]
   label_confidence: LabelConfidence
   audit_mode: AuditMode

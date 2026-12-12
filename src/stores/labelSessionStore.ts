@@ -1,9 +1,16 @@
 import { create } from 'zustand'
 import type { Manifest, Precompute, WindowEntry } from '../types/manifest'
 import type { AuditMode, LabelConfidence, PrimaryLabel, Segment, StructureTag } from '../types/segment'
+import type { LastSaveInfo } from '../lib/draft'
 import { coerceSamplingReason } from '../types/segment'
 
 export type SessionStatus = 'idle' | 'loading' | 'ready' | 'error'
+
+// Shown in the draft panel after a restore / import / failed restore.
+export type DraftNotice =
+  | { kind: 'restored' | 'imported'; source: 'draft' | 'label_set'; terminal: number; tagged: number; total: number; savedAtMs: number | null; warnings: string[] }
+  | { kind: 'restore_failed'; message: string; backupKey: string }
+  | { kind: 'import_failed'; message: string }
 
 // Minimum gap between adjacent segment boundaries (1 bar of the precompute's
 // interval). Filled in at setReady time from precompute.bars[1].ms - bars[0].ms.
@@ -36,6 +43,22 @@ interface LabelSessionState {
   edit: BoundaryEditState
   reviewerId: string
   savedWindowIds: string[]
+
+  // Unsaved-progress tracking. `revision` bumps on every label mutation (primary
+  // label, tag, confidence, boundary commit, draft restore); `savedRevision` is
+  // the revision last written by a successful Save. Drives draft autosave and
+  // the leave-page guard. Navigation and overlay toggles are not mutations.
+  revision: number
+  savedRevision: number
+  lastSave: LastSaveInfo | null
+  markSaved: (revision: number, info: LastSaveInfo) => void
+  // Increments on every setReady, so draft restore re-runs per window load.
+  loadSeq: number
+  draftNotice: DraftNotice | null
+  setDraftNotice: (notice: DraftNotice | null) => void
+  // Replace the label layer with a validated draft (lib/draft.ts). Caller is
+  // responsible for validation against the loaded precompute.
+  restoreSegments: (segments: Segment[], currentIdx: number, auditMode: AuditMode) => void
 
   beginLoading: (manifestVersion: string, windowId: string) => void
   setReady: (manifest: Manifest, window: WindowEntry, precompute: Precompute) => void
@@ -73,7 +96,7 @@ interface LabelSessionState {
   commitEdit: () => void
 }
 
-function deriveSegments(precompute: Precompute): Segment[] {
+export function deriveSegments(precompute: Precompute): Segment[] {
   return precompute.pl_segments.map((s, idx) => ({
     idx,
     pl_start_ms:    s.start_ms,
@@ -121,7 +144,7 @@ function clampEditableEnd(segments: Segment[], idx: number, proposed: number, ba
   return proposed
 }
 
-export const useLabelSession = create<LabelSessionState>((set) => ({
+export const useLabelSession = create<LabelSessionState>((set, get) => ({
   status: 'idle',
   errorMessage: null,
   manifestVersion: null,
@@ -139,6 +162,11 @@ export const useLabelSession = create<LabelSessionState>((set) => ({
   edit:        EMPTY_EDIT,
   reviewerId:  'betachen',
   savedWindowIds: [],
+  revision:      0,
+  savedRevision: 0,
+  lastSave:      null,
+  loadSeq:       0,
+  draftNotice:   null,
 
   beginLoading: (manifestVersion, windowId) =>
     set({
@@ -154,8 +182,13 @@ export const useLabelSession = create<LabelSessionState>((set) => ({
       currentIdx: 0,
       barStepMs:  0,
       edit:       EMPTY_EDIT,
+      revision:      0,
+      savedRevision: 0,
+      lastSave:      null,
+      draftNotice:   null,
     }),
   setReady: (manifest, window, precompute) => {
+    const loadSeq = get().loadSeq + 1
     const bars = precompute.bars
     // Bar step derived from the first two bars; uniform interval is required
     // by the manifest contract (15m precompute → 900_000ms).
@@ -170,6 +203,11 @@ export const useLabelSession = create<LabelSessionState>((set) => ({
       currentIdx: 0,
       barStepMs,
       edit:       EMPTY_EDIT,
+      revision:      0,
+      savedRevision: 0,
+      lastSave:      null,
+      draftNotice:   null,
+      loadSeq,
     })
   },
   setError: (errorMessage) => set({ status: 'error', errorMessage }),
@@ -179,6 +217,17 @@ export const useLabelSession = create<LabelSessionState>((set) => ({
       ? s
       : { savedWindowIds: [...s.savedWindowIds, windowId] }),
   toggleOverlay: () => set((s) => ({ overlayVisible: !s.overlayVisible })),
+  markSaved: (revision, info) =>
+    set((s) => ({ savedRevision: Math.max(s.savedRevision, revision), lastSave: info })),
+  setDraftNotice: (draftNotice) => set({ draftNotice }),
+  restoreSegments: (segments, currentIdx, auditMode) =>
+    set((s) => ({
+      segments,
+      currentIdx: Math.min(Math.max(0, currentIdx), Math.max(0, segments.length - 1)),
+      sessionAuditMode: auditMode,
+      edit: EMPTY_EDIT,
+      revision: s.revision + 1,
+    })),
   toggleSessionAuditMode: () =>
     set((s) => ({ sessionAuditMode: s.sessionAuditMode === 'blind' ? 'assisted' : 'blind' })),
 
@@ -189,7 +238,7 @@ export const useLabelSession = create<LabelSessionState>((set) => ({
       if (!seg || (seg.state !== 'accepted' && seg.state !== 'edited')) return s
       const next = s.segments.slice()
       next[s.currentIdx] = { ...seg, label_confidence: confidence }
-      return { segments: next }
+      return { segments: next, revision: s.revision + 1 }
     }),
   cycleConfidence: () =>
     set((s) => {
@@ -200,19 +249,23 @@ export const useLabelSession = create<LabelSessionState>((set) => ({
       const nxt = ORDER[(ORDER.indexOf(seg.label_confidence) + 1) % ORDER.length]
       const next = s.segments.slice()
       next[s.currentIdx] = { ...seg, label_confidence: nxt }
-      return { segments: next }
+      return { segments: next, revision: s.revision + 1 }
     }),
+  // Toggle one optional structure tag on the CURRENT segment. Never advances,
+  // never changes state / primary_label / reviewed_at_ms, and works in any
+  // segment state — tags may be set before the primary label (the label key
+  // then advances with the tags kept). Blocked only during a boundary edit.
   toggleStructureTag: (tag) =>
     set((s) => {
       if (s.edit.active) return s
       const seg = s.segments[s.currentIdx]
-      if (!seg || (seg.state !== 'accepted' && seg.state !== 'edited')) return s
+      if (!seg) return s
       const tags = seg.structure_tags.includes(tag)
         ? seg.structure_tags.filter((t) => t !== tag)
         : [...seg.structure_tags, tag]
       const next = s.segments.slice()
       next[s.currentIdx] = { ...seg, structure_tags: tags }
-      return { segments: next }
+      return { segments: next, revision: s.revision + 1 }
     }),
 
   setCurrentIdx: (idx) =>
@@ -260,6 +313,7 @@ export const useLabelSession = create<LabelSessionState>((set) => ({
       return {
         segments: next,
         currentIdx: s.currentIdx >= s.segments.length - 1 ? s.currentIdx : s.currentIdx + 1,
+        revision: s.revision + 1,
       }
     }),
   revealCurrent: () =>
@@ -281,7 +335,7 @@ export const useLabelSession = create<LabelSessionState>((set) => ({
       if (seg.state !== 'overlay_revealed') return s
       const next = s.segments.slice()
       next[s.currentIdx] = { ...seg, state: 'accepted', reviewed_at_ms: Date.now() }
-      return { segments: next }
+      return { segments: next, revision: s.revision + 1 }
     }),
   rejectCurrent: () =>
     set((s) => {
@@ -299,7 +353,7 @@ export const useLabelSession = create<LabelSessionState>((set) => ({
         reject_count:   seg.reject_count + 1,
         reviewed_at_ms: null,
       }
-      return { segments: next }
+      return { segments: next, revision: s.revision + 1 }
     }),
 
   enterEdit: () =>
@@ -353,6 +407,6 @@ export const useLabelSession = create<LabelSessionState>((set) => ({
         end_ms_override: newOverride,
         reviewed_at_ms:  Date.now(),
       }
-      return { segments: next, edit: EMPTY_EDIT }
+      return { segments: next, edit: EMPTY_EDIT, revision: s.revision + 1 }
     }),
 }))
